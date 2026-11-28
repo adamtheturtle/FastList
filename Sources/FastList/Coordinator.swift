@@ -7,6 +7,12 @@
 import AppKit
 import SwiftUI
 
+private enum NativeUpdate {
+    case idle
+    case applyingSelection
+    case applyingSnapshot
+}
+
 extension FastList {
     @preconcurrency @MainActor
     public final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
@@ -19,12 +25,6 @@ extension FastList {
         private var rowContentID: AnyHashable?
         /// Last applied accessibility row-position flag, so toggling the modifier reloads cells.
         private var accessibilityIncludesRowPosition = false
-        private enum NativeUpdate {
-            case idle
-            case applyingSelection
-            case applyingSnapshot
-        }
-
         private var nativeUpdate = NativeUpdate.idle
         /// The last top row reported to `onTopRowChange`. The scroll callback now fires on every
         /// bounds change (so it covers mouse-wheel/scrollbar/keyboard scrolls, not just trackpad
