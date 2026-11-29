@@ -7,6 +7,12 @@
 import AppKit
 import SwiftUI
 
+private enum NativeUpdate {
+    case idle
+    case applyingSelection
+    case applyingSnapshot
+}
+
 extension FastList {
     @preconcurrency @MainActor
     public final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
@@ -19,11 +25,7 @@ extension FastList {
         private var rowContentID: AnyHashable?
         /// Last applied accessibility row-position flag, so toggling the modifier reloads cells.
         private var accessibilityIncludesRowPosition = false
-        /// Guards against the selection binding and the table's selection ping-ponging.
-        private var isApplyingSelection = false
-        /// Native reloads can synchronously move the viewport while AppKit is still reconciling
-        /// rows. Ignore those transient scroll notifications until both mappings agree again.
-        private var isApplyingSnapshot = false
+        private var nativeUpdate = NativeUpdate.idle
         /// The last top row reported to `onTopRowChange`. The scroll callback now fires on every
         /// bounds change (so it covers mouse-wheel/scrollbar/keyboard scrolls, not just trackpad
         /// gestures), and this de-dupes those per-frame events down to one call per actual change.
@@ -139,11 +141,10 @@ extension FastList {
             if newItems.isEmpty { lastVisibleRowRange = nil }
             guard changed else { return }
 
-            isApplyingSnapshot = true
-            // `reloadData` clears native selection and can synchronously notify the delegate.
-            // Keep the binding isolated from that transient empty state until the live IDs
-            // have been restored below.
-            isApplyingSelection = true
+            // Native reloads can synchronously notify both selection and viewport observers.
+            // Ignore those notifications until the new rows and selection agree.
+            let previousUpdate = nativeUpdate
+            nativeUpdate = .applyingSnapshot
             applySnapshotToTable(
                 oldIDs: previousIDs,
                 newIDs: newItems.map(\.id),
@@ -151,8 +152,7 @@ extension FastList {
             )
             // reloadData / animated updates can drop selection; restore it from the binding.
             applySelection(reconciledSelection)
-            isApplyingSelection = false
-            isApplyingSnapshot = false
+            nativeUpdate = previousUpdate
 
             // Reconcile once from the settled native viewport. Any synchronous notifications
             // emitted by reloadData were deliberately ignored above.
@@ -293,7 +293,7 @@ extension FastList {
                let anchor = selectionAnchorRow,
                anchor >= 0 {
                 let range = min(anchor, row) ... max(anchor, row)
-                // Do not set `isApplyingSelection`: `selectRowIndexes` must notify
+                // Keep accepting user selection callbacks: `selectRowIndexes` must notify
                 // `tableViewSelectionDidChange` so the SwiftUI binding stays in sync.
                 tableView.selectRowIndexes(IndexSet(integersIn: range), byExtendingSelection: false)
                 return false
@@ -312,14 +312,16 @@ extension FastList {
             let rows = IndexSet(ids.compactMap { indexByID[$0] })
             guard rows != tableView.selectedRowIndexes else { return }
 
-            let wasApplyingSelection = isApplyingSelection
-            isApplyingSelection = true
+            let previousUpdate = nativeUpdate
+            if nativeUpdate == .idle {
+                nativeUpdate = .applyingSelection
+            }
+            defer { nativeUpdate = previousUpdate }
             tableView.selectRowIndexes(rows, byExtendingSelection: false)
-            isApplyingSelection = wasApplyingSelection
         }
 
         public func tableViewSelectionDidChange(_ notification: Notification) {
-            guard !isApplyingSelection, let tableView = notification.object as? NSTableView else { return }
+            guard nativeUpdate == .idle, let tableView = notification.object as? NSTableView else { return }
 
             let ids = Set(tableView.selectedRowIndexes.compactMap {
                 items.indices.contains($0) ? items[$0].id : nil
@@ -407,7 +409,7 @@ extension FastList {
         /// per-frame bounds stream collapses to one call per real change; `onReachEnd` consumers
         /// are expected to guard their own re-entrancy (e.g. an "already loading" flag).
         @objc func scrollPositionChanged() {
-            guard !isApplyingSnapshot, let tableView else { return }
+            guard nativeUpdate != .applyingSnapshot, let tableView else { return }
 
             let visible = tableView.rows(in: tableView.visibleRect)
             guard visible.length > 0 else { return }
