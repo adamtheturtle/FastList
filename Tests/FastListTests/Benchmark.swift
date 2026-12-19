@@ -46,8 +46,10 @@ struct Benchmark {
 
             // Reindex: the O(rows) work done once when the filtered/sorted set changes.
             var reindexSamples: [Duration] = []
-            for _ in 0..<5 {
-                reindexSamples.append(clock.measure { coordinator.reloadIfNeeded(rows, force: true) })
+            let reversedRows = Array(rows.reversed())
+            for sample in 0..<5 {
+                let snapshot = sample.isMultiple(of: 2) ? rows : reversedRows
+                reindexSamples.append(clock.measure { coordinator.reloadIfNeeded(snapshot, force: true) })
             }
 
             // Selection change: alternate between two single-row selections so each call
