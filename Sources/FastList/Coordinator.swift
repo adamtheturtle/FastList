@@ -21,6 +21,7 @@ extension FastList {
         weak var containerView: FastListContainerView?
         private(set) weak var observedScrollView: NSScrollView?
         private var items: [Item] = []
+        private var rowIDs: [Item.ID] = []
         private var indexByID: [Item.ID: Int] = [:]
         private var rowContentID: AnyHashable?
         /// Last applied accessibility row-position flag, so toggling the modifier reloads cells.
@@ -100,45 +101,43 @@ extension FastList {
         }
 
         func reloadIfNeeded(_ newItems: [Item], force: Bool) {
-            let newItems = deduplicatedFastListItems(newItems)
+            let previousIDs = rowIDs
+            let anchorID = selectionAnchorRow.flatMap { rowIDs.indices.contains($0) ? rowIDs[$0] : nil }
+            // Payloads can change independently of IDs. Always refresh items, but reuse
+            // the index for unchanged identities, including forced content redraws.
+            if newItems.elementsEqual(rowIDs, by: { $0.id == $1 }) {
+                items = newItems
+            } else {
+                rebuildIndex(newItems)
+            }
             let nextRowContentID = parent.configuration.rowContentID
             let nextAccessibilityIncludesRowPosition = parent.configuration.accessibilityIncludesRowPosition
-            let previousIDs = items.map(\.id)
             let previousRowContentID = rowContentID
             let previousAccessibilityIncludesRowPosition = accessibilityIncludesRowPosition
-            let anchorID = selectionAnchorRow.flatMap { items.indices.contains($0) ? items[$0].id : nil }
-            let itemsChanged = newItems.map(\.id) != previousIDs
+            let itemsChanged = rowIDs != previousIDs
             let contentTokenChanged = nextRowContentID != previousRowContentID
                 || nextAccessibilityIncludesRowPosition != previousAccessibilityIncludesRowPosition
             let changed = force
                 || parent.containedDuplicateIDs
                 || itemsChanged
                 || contentTokenChanged
-            items = newItems
             rowContentID = nextRowContentID
             accessibilityIncludesRowPosition = nextAccessibilityIncludesRowPosition
-            indexByID = Dictionary(
-                newItems.enumerated().map { ($1.id, $0) },
-                uniquingKeysWith: { first, _ in first }
-            )
             // Drop a hover index that no longer exists after a filter/delete shrinks the list.
             if hoveredRow >= items.count {
                 hoveredRow = -1
             }
             selectionAnchorRow = anchorID.flatMap { indexByID[$0] }
             if itemsChanged {
-                let oldIDs = previousIDs
-                let newIDs = newItems.map(\.id)
-                let isPureAppend = newIDs.count > oldIDs.count
-                    && Array(newIDs.prefix(oldIDs.count)) == oldIDs
+                let isPureAppend = rowIDs.count > previousIDs.count && rowIDs.starts(with: previousIDs)
                 if !isPureAppend {
                     lastPrefetchedThroughRow = -1
                 }
             }
-            let reconciledSelection = reconciledFastListSelection(parent.selection, items: newItems)
+            let reconciledSelection = parent.selection.filter { indexByID[$0] != nil }
             if reconciledSelection != parent.selection { parent.selection = reconciledSelection }
-            if newItems.isEmpty { reportTopRow(nil) }
-            if newItems.isEmpty { lastVisibleRowRange = nil }
+            if items.isEmpty { reportTopRow(nil) }
+            if items.isEmpty { lastVisibleRowRange = nil }
             guard changed else { return }
 
             // Native reloads can synchronously notify both selection and viewport observers.
@@ -147,7 +146,7 @@ extension FastList {
             nativeUpdate = .applyingSnapshot
             applySnapshotToTable(
                 oldIDs: previousIDs,
-                newIDs: newItems.map(\.id),
+                newIDs: rowIDs,
                 forceFullReload: force || parent.containedDuplicateIDs || contentTokenChanged
             )
             // reloadData / animated updates can drop selection; restore it from the binding.
@@ -157,6 +156,24 @@ extension FastList {
             // Reconcile once from the settled native viewport. Any synchronous notifications
             // emitted by reloadData were deliberately ignored above.
             scrollPositionChanged()
+        }
+
+        private func rebuildIndex(_ rows: [Item]) {
+            var positions = [Item.ID: Int](minimumCapacity: rows.count)
+            var ids: [Item.ID] = []
+            ids.reserveCapacity(rows.count)
+            var unique: [Item] = []
+            unique.reserveCapacity(rows.count)
+            for row in rows {
+                let id = row.id
+                guard positions[id] == nil else { continue }
+                positions[id] = ids.count
+                ids.append(id)
+                unique.append(row)
+            }
+            items = unique
+            rowIDs = ids
+            indexByID = positions
         }
 
         /// Applies an incremental animated insert/delete when only identities were added or

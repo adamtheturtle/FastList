@@ -185,6 +185,21 @@ private final class SnapshotReloadTableView: NSTableView {
         #expect(table.reloadCount == 2)
     }
 
+    @Test func indexTracksDuplicateRemovalReorderingAndEmptySnapshots() {
+        let coordinator = makeCoordinator([])
+        let first = Row(id: 1, name: "a")
+        let second = Row(id: 2, name: "b")
+        coordinator.reloadIfNeeded([first, first, second], force: false)
+        #expect(coordinator.index(of: 2) == 1)
+        coordinator.reloadIfNeeded([first, second], force: true)
+        #expect(coordinator.index(of: 1) == 0)
+        coordinator.reloadIfNeeded([second, first], force: false)
+        #expect(coordinator.index(of: 1) == 1)
+        #expect(coordinator.index(of: 2) == 0)
+        coordinator.reloadIfNeeded([], force: false)
+        #expect(coordinator.index(of: 2) == nil)
+    }
+
     @Test func duplicateIDsKeepTheFirstIndex() {
         let coordinator = makeCoordinator([])
         coordinator.reloadIfNeeded([Row(id: 1, name: "first"), Row(id: 1, name: "dupe")], force: true)
