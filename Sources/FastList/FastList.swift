@@ -298,6 +298,16 @@ public struct FastList<Item: Identifiable> where Item.ID: Hashable {
     // MARK: NSViewRepresentable (macOS)
 
     #if os(macOS)
+    /// Names the native macOS table for VoiceOver. Pass a localized list name.
+    /// Passing nil clears the label when the same table is reused.
+    public func tableAccessibilityLabel(_ label: String?) -> Self {
+        copy { $0.tableAccessibilityLabel = label }
+    }
+
+    func applyAccessibilityLabel(to table: NSTableView) {
+        table.setAccessibilityLabel(configuration.tableAccessibilityLabel)
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -309,6 +319,7 @@ public struct FastList<Item: Identifiable> where Item.ID: Hashable {
         table.usesAutomaticRowHeights = true
         configureSelection(for: table)
         applyFocusRing(to: table)
+        applyAccessibilityLabel(to: table)
         table.usesAlternatingRowBackgroundColors = configuration.alternatingRowBackgrounds
         table.allowsEmptySelection = true
         table.selectionHighlightStyle = .regular
@@ -366,6 +377,7 @@ public struct FastList<Item: Identifiable> where Item.ID: Hashable {
         guard let table = coordinator.tableView else { return }
         configureSelection(for: table)
         applyFocusRing(to: table)
+        applyAccessibilityLabel(to: table)
         applyListStyle(to: table)
         table.usesAlternatingRowBackgroundColors = configuration.alternatingRowBackgrounds
         coordinator.updateContextMenuRegistration(on: table)

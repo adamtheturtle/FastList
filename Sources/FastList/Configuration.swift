@@ -165,6 +165,7 @@ struct FastListConfiguration<Item: Identifiable> {
     var onVisibleRowRangeChange: ((ClosedRange<Int>) -> Void)?
     var alternatingRowBackgrounds = false
     #if os(macOS)
+        var tableAccessibilityLabel: String?
         var focusRing: FastListFocusRing = .default
     #endif
     var listStyle: FastListStyle = .inset
