@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Use `.tableAccessibilityLabel(_:)` to name the native macOS table for VoiceOver.
+
 - macOS `.focusRing(_:)` to choose default, none, or exterior focus rings.
 - iOS / iPadOS `.onRowDrag` using `NSItemProvider` and SwiftUI `.onDrag`.
 - `.listStyle(_:)` for inset, plain, and sidebar chrome on macOS and iOS.

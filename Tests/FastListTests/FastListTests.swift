@@ -10,6 +10,18 @@ private struct Row: Identifiable, Equatable {
     let name: String
 }
 
+@MainActor
+@Test func tableLabelTracksChangesWithoutReplacingRows() {
+    let list = FastList([Row(id: 1, name: "a")], selection: .constant([])) { Text($0.name) }
+    let table = NSTableView()
+    list.tableAccessibilityLabel("Tests").applyAccessibilityLabel(to: table)
+    #expect(table.accessibilityLabel() == "Tests")
+    list.tableAccessibilityLabel("Questions").applyAccessibilityLabel(to: table)
+    #expect(table.accessibilityLabel() == "Questions")
+    list.applyAccessibilityLabel(to: table)
+    #expect(table.accessibilityLabel()?.isEmpty != false)
+}
+
 private final class AnimatedUpdateTableView: NSTableView {
     var reloadCount = 0
     var removedRowIndexes: [IndexSet] = []
